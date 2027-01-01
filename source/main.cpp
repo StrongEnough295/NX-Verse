@@ -18,7 +18,6 @@ const int CANVAS_H = 120;
 enum ScreenMode {
     MODE_FEED,
     MODE_COMMUNITIES,
-    MODE_COMMENTS,
     MODE_DRAWING
 };
 
@@ -37,20 +36,11 @@ struct Post {
     int yeahs;
     bool yeahed;
     bool following;
-    int comment_count;
-};
-
-struct Comment {
-    int id;
-    int parent_id;
-    int depth;
-    std::string username;
-    std::string content;
 };
 
 void load_server_url() {
     FILE* f = fopen("sdmc:/nxverse_server.txt", "r");
-    char buf[256] = { 0 };
+    char buf[256] = {0};
     if (f) {
         if (fgets(buf, sizeof(buf), f)) {
             std::string s(buf);
@@ -143,7 +133,7 @@ int extract_int(const std::string& obj, const std::string& key) {
 }
 
 std::string get_system_device_id() {
-    SetSysSerialNumber serial = { 0 };
+    SetSysSerialNumber serial = {0};
     if (R_SUCCEEDED(setsysInitialize())) {
         setsysGetSerialNumber(&serial);
         setsysExit();
@@ -152,7 +142,7 @@ std::string get_system_device_id() {
         return std::string(serial.number);
     }
     FILE* f = fopen("sdmc:/nxverse_id.txt", "r");
-    char buf[64] = { 0 };
+    char buf[64] = {0};
     if (f) {
         fgets(buf, sizeof(buf), f);
         fclose(f);
@@ -170,7 +160,7 @@ std::string get_system_device_id() {
 
 std::string load_username() {
     FILE* f = fopen("sdmc:/nxverse_user.txt", "r");
-    char buf[64] = { 0 };
+    char buf[64] = {0};
     if (f) {
         fgets(buf, sizeof(buf), f);
         fclose(f);
@@ -225,28 +215,7 @@ std::vector<Post> fetch_posts(const std::string& title_id, const std::string& de
         p.yeahs = extract_int(obj, "yeahs");
         p.yeahed = extract_int(obj, "yeahed") == 1;
         p.following = extract_int(obj, "following") == 1;
-        p.comment_count = extract_int(obj, "comment_count");
         if (p.id > 0) list.push_back(p);
-        pos = end + 1;
-    }
-    return list;
-}
-
-std::vector<Comment> fetch_comments(int post_id) {
-    std::vector<Comment> list;
-    std::string raw = http_get(BASE_URL + "/posts/" + std::to_string(post_id) + "/comments");
-    size_t pos = 0;
-    while ((pos = raw.find("{", pos)) != std::string::npos) {
-        size_t end = raw.find("}", pos);
-        if (end == std::string::npos) break;
-        std::string obj = raw.substr(pos, end - pos + 1);
-        Comment c;
-        c.id = extract_int(obj, "id");
-        c.parent_id = extract_int(obj, "parent_id");
-        c.depth = extract_int(obj, "depth");
-        c.username = extract_str(obj, "username");
-        c.content = extract_str(obj, "content");
-        if (c.id > 0) list.push_back(c);
         pos = end + 1;
     }
     return list;
@@ -254,7 +223,7 @@ std::vector<Comment> fetch_comments(int post_id) {
 
 std::string open_switch_keyboard(const char* header, const char* guide, const char* initial = "") {
     SwkbdConfig kbd;
-    char out_text[256] = { 0 };
+    char out_text[256] = {0};
     if (R_SUCCEEDED(swkbdCreate(&kbd, 0))) {
         swkbdConfigMakePresetDefault(&kbd);
         swkbdConfigSetHeaderText(&kbd, header);
@@ -271,7 +240,7 @@ void draw_text(SDL_Renderer* ren, TTF_Font* font, const std::string& text, int x
     SDL_Surface* surf = TTF_RenderUTF8_Blended(font, text.c_str(), color);
     if (!surf) return;
     SDL_Texture* tex = SDL_CreateTextureFromSurface(ren, surf);
-    SDL_Rect dst = { x, y, surf->w, surf->h };
+    SDL_Rect dst = {x, y, surf->w, surf->h};
     SDL_RenderCopy(ren, tex, NULL, &dst);
     SDL_DestroyTexture(tex);
     SDL_FreeSurface(surf);
@@ -291,7 +260,7 @@ void draw_miiverse_art(SDL_Renderer* ren, const std::string& data, int start_x, 
     for (int y = 0; y < CANVAS_H; y++) {
         for (int x = 0; x < CANVAS_W; x++) {
             if (data[y * CANVAS_W + x] == '1') {
-                SDL_Rect px = { start_x + x * scale, start_y + y * scale, scale, scale };
+                SDL_Rect px = {start_x + x * scale, start_y + y * scale, scale, scale};
                 SDL_RenderFillRect(ren, &px);
             }
         }
@@ -328,28 +297,25 @@ int main(int argc, char* argv[]) {
     std::vector<Post> posts = fetch_posts(active_title_id, device_id, following_feed);
     int post_idx = 0;
 
-    std::vector<Comment> comments;
-    int comment_idx = 0;
-
     ScreenMode mode = MODE_FEED;
     std::string canvas(CANVAS_W * CANVAS_H, '0');
     int last_tx = -1, last_ty = -1;
     bool prev_touching = false;
 
-    SDL_Color white = { 255, 255, 255, 255 };
-    SDL_Color dark = { 40, 40, 40, 255 };
-    SDL_Color gray = { 110, 110, 110, 255 };
-    SDL_Color light_btn = { 245, 247, 250, 255 };
-    SDL_Color theme_red = { 230, 0, 18, 255 };
-    SDL_Color blue = { 30, 120, 220, 255 };
-    SDL_Color dark_red = { 180, 20, 30, 255 };
+    SDL_Color white = {255, 255, 255, 255};
+    SDL_Color dark = {40, 40, 40, 255};
+    SDL_Color gray = {110, 110, 110, 255};
+    SDL_Color light_btn = {245, 247, 250, 255};
+    SDL_Color theme_red = {230, 0, 18, 255};
+    SDL_Color blue = {30, 120, 220, 255};
+    SDL_Color dark_red = {180, 20, 30, 255};
 
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 kDown = padGetButtonsDown(&pad);
         if (kDown & HidNpadButton_Plus) break;
 
-        HidTouchScreenState touch = { 0 };
+        HidTouchScreenState touch = {0};
         bool touching = (hidGetTouchScreenStates(&touch, 1) && touch.count > 0);
         int tx = touching ? (int)touch.touches[0].x : -1;
         int ty = touching ? (int)touch.touches[0].y : -1;
@@ -362,7 +328,7 @@ int main(int argc, char* argv[]) {
             std::string res = http_post_json(BASE_URL + "/posts/" + std::to_string(posts[idx].id) + "/yeah", payload);
             posts[idx].yeahs = extract_int(res, "yeahs");
             posts[idx].yeahed = extract_int(res, "yeahed") == 1;
-            };
+        };
 
         auto action_toggle_follow_user = [&](int idx) {
             if (idx < 0 || idx >= (int)posts.size()) return;
@@ -374,7 +340,7 @@ int main(int argc, char* argv[]) {
             for (auto& p : posts) {
                 if (p.author_id == target) p.following = now_following;
             }
-            };
+        };
 
         auto action_write_post = [&]() {
             std::string msg = open_switch_keyboard("Post to NX-Verse", "Write a message for this community...");
@@ -385,7 +351,7 @@ int main(int argc, char* argv[]) {
                 posts = fetch_posts(active_title_id, device_id, false);
                 post_idx = 0;
             }
-            };
+        };
 
         auto action_change_name = [&]() {
             std::string new_name = open_switch_keyboard("Set Display Name", "Enter your NX-Verse username", username.c_str());
@@ -393,20 +359,19 @@ int main(int argc, char* argv[]) {
                 username = new_name;
                 save_username(username);
             }
-            };
+        };
 
         if (mode == MODE_FEED) {
-            SDL_Rect btn_comm = { 15, 672, 165, 40 };
-            SDL_Rect btn_feed = { 190, 672, 185, 40 };
-            SDL_Rect btn_yeah = { 385, 672, 130, 40 };
-            SDL_Rect btn_coms = { 525, 672, 160, 40 };
-            SDL_Rect btn_post = { 695, 672, 135, 40 };
-            SDL_Rect btn_draw = { 840, 672, 135, 40 };
-            SDL_Rect btn_name = { 985, 672, 155, 40 };
-            SDL_Rect btn_exit = { 1150, 672, 115, 40 };
+            SDL_Rect btn_comm = {35, 672, 185, 40};
+            SDL_Rect btn_feed = {235, 672, 200, 40};
+            SDL_Rect btn_yeah = {450, 672, 145, 40};
+            SDL_Rect btn_post = {610, 672, 150, 40};
+            SDL_Rect btn_draw = {775, 672, 150, 40};
+            SDL_Rect btn_name = {940, 672, 165, 40};
+            SDL_Rect btn_exit = {1120, 672, 125, 40};
 
-            SDL_Rect btn_up = { 1175, 190, 75, 75 };
-            SDL_Rect btn_dn = { 1175, 380, 75, 75 };
+            SDL_Rect btn_up = {1175, 190, 75, 75};
+            SDL_Rect btn_dn = {1175, 380, 75, 75};
 
             if ((kDown & HidNpadButton_Down) && post_idx + 1 < (int)posts.size()) post_idx++;
             if ((kDown & HidNpadButton_Up) && post_idx > 0) post_idx--;
@@ -416,63 +381,40 @@ int main(int argc, char* argv[]) {
             if ((kDown & HidNpadButton_L) || (tap && point_in_rect(tx, ty, btn_comm))) {
                 communities = fetch_communities(device_id);
                 mode = MODE_COMMUNITIES;
-            }
-            else if ((kDown & HidNpadButton_R) || (tap && point_in_rect(tx, ty, btn_feed))) {
+            } else if ((kDown & HidNpadButton_R) || (tap && point_in_rect(tx, ty, btn_feed))) {
                 following_feed = !following_feed;
                 posts = fetch_posts(active_title_id, device_id, following_feed);
                 post_idx = 0;
-            }
-            else if ((kDown & HidNpadButton_A) || (tap && point_in_rect(tx, ty, btn_yeah))) {
+            } else if ((kDown & HidNpadButton_A) || (tap && point_in_rect(tx, ty, btn_yeah))) {
                 action_toggle_yeah(post_idx);
-            }
-            else if (kDown & HidNpadButton_ZR) {
+            } else if (kDown & HidNpadButton_ZR) {
                 action_toggle_follow_user(post_idx);
-            }
-            else if ((kDown & HidNpadButton_ZL) || (tap && point_in_rect(tx, ty, btn_coms))) {
-                if (!posts.empty()) {
-                    comments = fetch_comments(posts[post_idx].id);
-                    comment_idx = 0;
-                    mode = MODE_COMMENTS;
-                }
-            }
-            else if ((kDown & HidNpadButton_X) || (tap && point_in_rect(tx, ty, btn_post))) {
+            } else if ((kDown & HidNpadButton_X) || (tap && point_in_rect(tx, ty, btn_post))) {
                 action_write_post();
-            }
-            else if ((kDown & HidNpadButton_Y) || (tap && point_in_rect(tx, ty, btn_draw))) {
+            } else if ((kDown & HidNpadButton_Y) || (tap && point_in_rect(tx, ty, btn_draw))) {
                 mode = MODE_DRAWING;
                 canvas.assign(CANVAS_W * CANVAS_H, '0');
                 last_tx = last_ty = -1;
-            }
-            else if ((kDown & HidNpadButton_Minus) || (tap && point_in_rect(tx, ty, btn_name))) {
+            } else if ((kDown & HidNpadButton_Minus) || (tap && point_in_rect(tx, ty, btn_name))) {
                 action_change_name();
-            }
-            else if (tap && point_in_rect(tx, ty, btn_exit)) {
+            } else if (tap && point_in_rect(tx, ty, btn_exit)) {
                 break;
             }
 
             if (tap && !posts.empty()) {
                 for (int i = 0; i < 2 && (post_idx + i) < (int)posts.size(); i++) {
                     int card_y = 95 + i * 275;
-                    SDL_Rect card = { 140, card_y, 1000, 255 };
-                    SDL_Rect card_yeah = { 165, card_y + 200, 185, 42 };
-                    SDL_Rect card_comm = { 365, card_y + 200, 225, 42 };
-                    SDL_Rect card_foll = { 610, card_y + 200, 185, 42 };
+                    SDL_Rect card = {140, card_y, 1000, 255};
+                    SDL_Rect card_yeah = {165, card_y + 200, 185, 42};
+                    SDL_Rect card_foll = {370, card_y + 200, 185, 42};
 
                     if (point_in_rect(tx, ty, card_yeah)) {
                         post_idx = post_idx + i;
                         action_toggle_yeah(post_idx);
-                    }
-                    else if (point_in_rect(tx, ty, card_comm)) {
-                        post_idx = post_idx + i;
-                        comments = fetch_comments(posts[post_idx].id);
-                        comment_idx = 0;
-                        mode = MODE_COMMENTS;
-                    }
-                    else if (point_in_rect(tx, ty, card_foll)) {
+                    } else if (point_in_rect(tx, ty, card_foll)) {
                         post_idx = post_idx + i;
                         action_toggle_follow_user(post_idx);
-                    }
-                    else if (point_in_rect(tx, ty, card)) {
+                    } else if (point_in_rect(tx, ty, card)) {
                         post_idx = post_idx + i;
                     }
                 }
@@ -481,7 +423,7 @@ int main(int argc, char* argv[]) {
             SDL_SetRenderDrawColor(ren, 235, 238, 242, 255);
             SDL_RenderClear(ren);
 
-            SDL_Rect header = { 0, 0, 1280, 70 };
+            SDL_Rect header = {0, 0, 1280, 70};
             SDL_SetRenderDrawColor(ren, following_feed ? 45 : theme_red.r, following_feed ? 140 : theme_red.g, following_feed ? 210 : theme_red.b, 255);
             SDL_RenderFillRect(ren, &header);
 
@@ -495,13 +437,12 @@ int main(int argc, char* argv[]) {
                     ? "No posts from people you follow yet! Tap [Following] or press [R] to return."
                     : "No posts yet! Tap [Write] or [Draw] below to create the first post.";
                 draw_text(ren, font, empty_msg, 240, 320, dark);
-            }
-            else {
+            } else {
                 for (int i = 0; i < 2 && (post_idx + i) < (int)posts.size(); i++) {
                     Post& p = posts[post_idx + i];
                     int card_y = 95 + i * 275;
 
-                    SDL_Rect card = { 140, card_y, 1000, 255 };
+                    SDL_Rect card = {140, card_y, 1000, 255};
                     SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
                     SDL_RenderFillRect(ren, &card);
 
@@ -519,18 +460,15 @@ int main(int argc, char* argv[]) {
 
                     if (!p.drawing.empty()) {
                         draw_miiverse_art(ren, p.drawing, 170, card_y + 50, 1);
-                    }
-                    else {
+                    } else {
                         draw_text(ren, font, p.content, 170, card_y + 60, dark);
                     }
 
-                    SDL_Rect card_yeah = { 165, card_y + 200, 185, 42 };
-                    SDL_Rect card_comm = { 365, card_y + 200, 225, 42 };
-                    SDL_Rect card_foll = { 610, card_y + 200, 185, 42 };
+                    SDL_Rect card_yeah = {165, card_y + 200, 185, 42};
+                    SDL_Rect card_foll = {370, card_y + 200, 185, 42};
 
                     std::string yeah_label = (p.yeahed ? "Un-Yeah! (" : "Yeah! (") + std::to_string(p.yeahs) + ")";
                     draw_button(ren, small_font, card_yeah, yeah_label, light_btn, p.yeahed ? blue : theme_red);
-                    draw_button(ren, small_font, card_comm, "Comments (" + std::to_string(p.comment_count) + ")", light_btn, gray);
                     if (!is_self) {
                         draw_button(ren, small_font, card_foll, p.following ? "Unfollow" : "+ Follow", light_btn, blue);
                     }
@@ -540,27 +478,25 @@ int main(int argc, char* argv[]) {
                 draw_button(ren, font, btn_dn, "Dn", white, dark);
             }
 
-            SDL_Rect footer = { 0, 665, 1280, 55 };
+            SDL_Rect footer = {0, 665, 1280, 55};
             SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
             SDL_RenderFillRect(ren, &footer);
 
             draw_button(ren, small_font, btn_comm, "[L] Communities", light_btn, dark);
             draw_button(ren, small_font, btn_feed, following_feed ? "[R] Community" : "[R] Following", light_btn, blue);
             draw_button(ren, small_font, btn_yeah, "[A] Yeah!", light_btn, theme_red);
-            draw_button(ren, small_font, btn_coms, "[ZL] Replies", light_btn, dark);
             draw_button(ren, small_font, btn_post, "[X] Write", light_btn, theme_red);
             draw_button(ren, small_font, btn_draw, "[Y] Draw", light_btn, theme_red);
             draw_button(ren, small_font, btn_name, "[-] Name", light_btn, dark);
             draw_button(ren, small_font, btn_exit, "[+] Exit", light_btn, dark_red);
 
-        }
-        else if (mode == MODE_COMMUNITIES) {
-            SDL_Rect btn_open = { 190, 672, 230, 40 };
-            SDL_Rect btn_cfol = { 440, 672, 270, 40 };
-            SDL_Rect btn_back = { 730, 672, 210, 40 };
-            SDL_Rect btn_exit = { 960, 672, 130, 40 };
-            SDL_Rect btn_up = { 1175, 190, 75, 75 };
-            SDL_Rect btn_dn = { 1175, 380, 75, 75 };
+        } else if (mode == MODE_COMMUNITIES) {
+            SDL_Rect btn_open = {190, 672, 230, 40};
+            SDL_Rect btn_cfol = {440, 672, 270, 40};
+            SDL_Rect btn_back = {730, 672, 210, 40};
+            SDL_Rect btn_exit = {960, 672, 130, 40};
+            SDL_Rect btn_up = {1175, 190, 75, 75};
+            SDL_Rect btn_dn = {1175, 380, 75, 75};
 
             if ((kDown & HidNpadButton_Down) && comm_idx + 1 < (int)communities.size()) comm_idx++;
             if ((kDown & HidNpadButton_Up) && comm_idx > 0) comm_idx--;
@@ -575,7 +511,7 @@ int main(int argc, char* argv[]) {
                 posts = fetch_posts(active_title_id, device_id, false);
                 post_idx = 0;
                 mode = MODE_FEED;
-                };
+            };
 
             auto toggle_comm_follow = [&](int idx) {
                 if (idx < 0 || idx >= (int)communities.size()) return;
@@ -593,18 +529,15 @@ int main(int argc, char* argv[]) {
                         break;
                     }
                 }
-                };
+            };
 
             if ((kDown & HidNpadButton_B) || (tap && point_in_rect(tx, ty, btn_back))) {
                 mode = MODE_FEED;
-            }
-            else if ((kDown & HidNpadButton_A) || (tap && point_in_rect(tx, ty, btn_open))) {
+            } else if ((kDown & HidNpadButton_A) || (tap && point_in_rect(tx, ty, btn_open))) {
                 open_selected_comm();
-            }
-            else if ((kDown & HidNpadButton_ZR) || (tap && point_in_rect(tx, ty, btn_cfol))) {
+            } else if ((kDown & HidNpadButton_ZR) || (tap && point_in_rect(tx, ty, btn_cfol))) {
                 toggle_comm_follow(comm_idx);
-            }
-            else if (tap && point_in_rect(tx, ty, btn_exit)) {
+            } else if (tap && point_in_rect(tx, ty, btn_exit)) {
                 break;
             }
 
@@ -613,13 +546,12 @@ int main(int argc, char* argv[]) {
                 for (int i = 0; i < 8 && (start + i) < (int)communities.size(); i++) {
                     int idx = start + i;
                     int row_y = 95 + i * 65;
-                    SDL_Rect row = { 140, row_y, 820, 55 };
-                    SDL_Rect fav_btn = { 970, row_y, 170, 55 };
+                    SDL_Rect row = {140, row_y, 820, 55};
+                    SDL_Rect fav_btn = {970, row_y, 170, 55};
                     if (point_in_rect(tx, ty, fav_btn)) {
                         toggle_comm_follow(idx);
                         break;
-                    }
-                    else if (point_in_rect(tx, ty, row)) {
+                    } else if (point_in_rect(tx, ty, row)) {
                         comm_idx = idx;
                         open_selected_comm();
                         break;
@@ -629,7 +561,7 @@ int main(int argc, char* argv[]) {
 
             SDL_SetRenderDrawColor(ren, 235, 238, 242, 255);
             SDL_RenderClear(ren);
-            SDL_Rect header = { 0, 0, 1280, 70 };
+            SDL_Rect header = {0, 0, 1280, 70};
             SDL_SetRenderDrawColor(ren, theme_red.r, theme_red.g, theme_red.b, 255);
             SDL_RenderFillRect(ren, &header);
             draw_text(ren, font, "Communities Directory (Tap a game to open or Follow)", 30, 20, white);
@@ -638,8 +570,8 @@ int main(int argc, char* argv[]) {
             for (int i = 0; i < 8 && (start + i) < (int)communities.size(); i++) {
                 int idx = start + i;
                 int row_y = 95 + i * 65;
-                SDL_Rect row = { 140, row_y, 820, 55 };
-                SDL_Rect fav_btn = { 970, row_y, 170, 55 };
+                SDL_Rect row = {140, row_y, 820, 55};
+                SDL_Rect fav_btn = {970, row_y, 170, 55};
 
                 SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
                 SDL_RenderFillRect(ren, &row);
@@ -656,7 +588,7 @@ int main(int argc, char* argv[]) {
             draw_button(ren, font, btn_up, "Up", white, dark);
             draw_button(ren, font, btn_dn, "Dn", white, dark);
 
-            SDL_Rect footer = { 0, 665, 1280, 55 };
+            SDL_Rect footer = {0, 665, 1280, 55};
             SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
             SDL_RenderFillRect(ren, &footer);
             draw_button(ren, small_font, btn_open, "[A] Open Community", light_btn, theme_red);
@@ -664,121 +596,11 @@ int main(int argc, char* argv[]) {
             draw_button(ren, small_font, btn_back, "[B] Back to Feed", light_btn, dark);
             draw_button(ren, small_font, btn_exit, "[+] Exit", light_btn, dark_red);
 
-        }
-        else if (mode == MODE_COMMENTS) {
-            Post& current_post = posts[post_idx];
-            SDL_Rect btn_addc = { 200, 672, 250, 40 };
-            SDL_Rect btn_repc = { 470, 672, 320, 40 };
-            SDL_Rect btn_back = { 810, 672, 220, 40 };
-            SDL_Rect btn_up = { 1195, 230, 65, 70 };
-            SDL_Rect btn_dn = { 1195, 400, 65, 70 };
-
-            if ((kDown & HidNpadButton_Down) && comment_idx + 1 < (int)comments.size()) comment_idx++;
-            if ((kDown & HidNpadButton_Up) && comment_idx > 0) comment_idx--;
-            if (tap && point_in_rect(tx, ty, btn_up) && comment_idx > 0) comment_idx--;
-            if (tap && point_in_rect(tx, ty, btn_dn) && comment_idx + 1 < (int)comments.size()) comment_idx++;
-
-            auto add_top_comment = [&]() {
-                std::string guide = "Comment on " + current_post.username + "'s post";
-                std::string reply = open_switch_keyboard("Add Comment", guide.c_str());
-                if (!reply.empty()) {
-                    std::string payload = "{\"parent_id\":0,\"author_id\":\"" + escape_json(device_id) + "\",\"username\":\"" + escape_json(username) + "\",\"content\":\"" + escape_json(reply) + "\"}";
-                    http_post_json(BASE_URL + "/posts/" + std::to_string(current_post.id) + "/comments", payload);
-                    comments = fetch_comments(current_post.id);
-                }
-                };
-
-            auto reply_selected_comment = [&]() {
-                if (comments.empty()) return;
-                int target_comment_id = comments[comment_idx].id;
-                std::string guide = "Replying to " + comments[comment_idx].username;
-                std::string reply = open_switch_keyboard("Reply to Comment", guide.c_str());
-                if (!reply.empty()) {
-                    std::string payload = "{\"parent_id\":" + std::to_string(target_comment_id) + ",\"author_id\":\"" + escape_json(device_id) + "\",\"username\":\"" + escape_json(username) + "\",\"content\":\"" + escape_json(reply) + "\"}";
-                    http_post_json(BASE_URL + "/posts/" + std::to_string(current_post.id) + "/comments", payload);
-                    comments = fetch_comments(current_post.id);
-                }
-                };
-
-            if ((kDown & HidNpadButton_B) || (tap && point_in_rect(tx, ty, btn_back))) {
-                posts = fetch_posts(active_title_id, device_id, following_feed);
-                mode = MODE_FEED;
-            }
-            else if ((kDown & HidNpadButton_X) || (tap && point_in_rect(tx, ty, btn_addc))) {
-                add_top_comment();
-            }
-            else if ((kDown & HidNpadButton_Y) || (tap && point_in_rect(tx, ty, btn_repc))) {
-                reply_selected_comment();
-            }
-
-            int start = std::max(0, comment_idx - 4);
-            if (tap && !comments.empty()) {
-                for (int i = 0; i < 6 && (start + i) < (int)comments.size(); i++) {
-                    int idx = start + i;
-                    int indent = std::min(comments[idx].depth, 5) * 45;
-                    int cy = 185 + i * 75;
-                    SDL_Rect cbox = { 100 + indent, cy, 1080 - indent, 65 };
-                    if (point_in_rect(tx, ty, cbox)) {
-                        comment_idx = idx;
-                        break;
-                    }
-                }
-            }
-
-            SDL_SetRenderDrawColor(ren, 235, 238, 242, 255);
-            SDL_RenderClear(ren);
-            SDL_Rect header = { 0, 0, 1280, 70 };
-            SDL_SetRenderDrawColor(ren, theme_red.r, theme_red.g, theme_red.b, 255);
-            SDL_RenderFillRect(ren, &header);
-            draw_text(ren, font, current_post.username + "'s Post  |  Comments", 30, 20, white);
-
-            SDL_Rect op_box = { 100, 85, 1080, 85 };
-            SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
-            SDL_RenderFillRect(ren, &op_box);
-            std::string op_preview = current_post.drawing.empty() ? current_post.content : "[Hand-Drawn Post]";
-            draw_text(ren, small_font, current_post.username + ": " + op_preview, 120, 115, dark);
-
-            if (comments.empty()) {
-                draw_text(ren, font, "No comments yet! Tap [Comment on Post] below to start.", 310, 340, gray);
-            }
-            else {
-                start = std::max(0, comment_idx - 4);
-                for (int i = 0; i < 6 && (start + i) < (int)comments.size(); i++) {
-                    int idx = start + i;
-                    Comment& c = comments[idx];
-                    int indent = std::min(c.depth, 5) * 45;
-                    int cy = 185 + i * 75;
-
-                    SDL_Rect cbox = { 100 + indent, cy, 1080 - indent, 65 };
-                    SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
-                    SDL_RenderFillRect(ren, &cbox);
-                    if (idx == comment_idx) {
-                        SDL_SetRenderDrawColor(ren, theme_red.r, theme_red.g, theme_red.b, 255);
-                        SDL_RenderDrawRect(ren, &cbox);
-                    }
-
-                    std::string prefix = (c.depth > 0) ? "> " : "";
-                    draw_text(ren, small_font, prefix + c.username, 115 + indent, cy + 8, theme_red);
-                    draw_text(ren, small_font, c.content, 115 + indent, cy + 33, dark);
-                }
-
-                draw_button(ren, small_font, btn_up, "Up", white, dark);
-                draw_button(ren, small_font, btn_dn, "Dn", white, dark);
-            }
-
-            SDL_Rect footer = { 0, 665, 1280, 55 };
-            SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
-            SDL_RenderFillRect(ren, &footer);
-            draw_button(ren, small_font, btn_addc, "[X] Comment on Post", light_btn, theme_red);
-            draw_button(ren, small_font, btn_repc, "[Y] Reply to Selected Comment", light_btn, blue);
-            draw_button(ren, small_font, btn_back, "[B] Back to Feed", light_btn, dark);
-
-        }
-        else if (mode == MODE_DRAWING) {
+        } else if (mode == MODE_DRAWING) {
             int box_x = 160, box_y = 140, scale = 3;
-            SDL_Rect btn_submit = { 280, 550, 230, 50 };
-            SDL_Rect btn_clear = { 535, 550, 210, 50 };
-            SDL_Rect btn_cancel = { 770, 550, 210, 50 };
+            SDL_Rect btn_submit = {280, 550, 230, 50};
+            SDL_Rect btn_clear  = {535, 550, 210, 50};
+            SDL_Rect btn_cancel = {770, 550, 210, 50};
 
             if (touching) {
                 int cx = (tx - box_x) / scale;
@@ -791,18 +613,15 @@ int main(int argc, char* argv[]) {
                             int iy = last_ty + (cy - last_ty) * s / steps;
                             canvas[iy * CANVAS_W + ix] = '1';
                         }
-                    }
-                    else {
+                    } else {
                         canvas[cy * CANVAS_W + cx] = '1';
                     }
                     last_tx = cx;
                     last_ty = cy;
-                }
-                else {
+                } else {
                     last_tx = last_ty = -1;
                 }
-            }
-            else {
+            } else {
                 last_tx = last_ty = -1;
             }
 
@@ -825,7 +644,7 @@ int main(int argc, char* argv[]) {
             SDL_RenderClear(ren);
             draw_text(ren, font, "Draw on the Touchscreen!", 480, 60, dark);
 
-            SDL_Rect pad_bg = { box_x, box_y, CANVAS_W * scale, CANVAS_H * scale };
+            SDL_Rect pad_bg = {box_x, box_y, CANVAS_W * scale, CANVAS_H * scale};
             SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
             SDL_RenderFillRect(ren, &pad_bg);
             draw_miiverse_art(ren, canvas, box_x, box_y, scale);
