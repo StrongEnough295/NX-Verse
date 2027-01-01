@@ -1,2 +1,2 @@
-flastapi
+fastapi
 uvicorn
