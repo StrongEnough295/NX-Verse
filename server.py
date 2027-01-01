@@ -9,7 +9,6 @@ app = FastAPI()
 DB_FILE = os.getenv("DB_PATH", "nxverse.db")
 ADMIN_KEY = os.getenv("ADMIN_KEY", "CHANGE_THIS_SECRET_KEY")
 
-# Edit this list to open, rename, or remove communities on server restart
 COMMUNITIES = [
     ("0000000000000000", "General Switch Plaza"),
     ("01007EF00011E000", "The Legend of Zelda: Breath of the Wild"),
@@ -20,7 +19,6 @@ COMMUNITIES = [
     ("01006F8002326000", "Animal Crossing: New Horizons"),
 ]
 
-# Simple in-memory rate limiter (device_id -> last_post_timestamp)
 last_post_time = {}
 
 def get_db():
@@ -44,16 +42,6 @@ with get_db() as conn:
             content TEXT DEFAULT '',
             drawing TEXT DEFAULT '',
             yeahs INTEGER DEFAULT 0
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS comments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            post_id INTEGER NOT NULL,
-            parent_id INTEGER DEFAULT 0,
-            author_id TEXT NOT NULL DEFAULT '',
-            username TEXT NOT NULL,
-            content TEXT NOT NULL
         )
     """)
     conn.execute("""
@@ -104,12 +92,6 @@ class PostCreate(BaseModel):
     username: str
     content: Optional[str] = ""
     drawing: Optional[str] = ""
-
-class CommentCreate(BaseModel):
-    parent_id: int = 0
-    author_id: str
-    username: str
-    content: str
 
 class DeviceAction(BaseModel):
     device_id: str
@@ -183,10 +165,8 @@ def get_posts(title_id: Optional[str] = None, feed_for: Optional[str] = None, de
                 "SELECT 1 FROM follows WHERE follower_id = ? AND target_id = ?",
                 (device_id, item["author_id"])
             ).fetchone()
-            c_count = conn.execute("SELECT COUNT(*) FROM comments WHERE post_id = ?", (item["id"],)).fetchone()[0]
             item["yeahed"] = 1 if liked else 0
             item["following"] = 1 if followed else 0
-            item["comment_count"] = c_count
             results.append(item)
         return results
 
@@ -246,50 +226,12 @@ def toggle_follow(req: FollowRequest):
         conn.commit()
         return {"following": following}
 
-@app.get("/posts/{post_id}/comments")
-def get_comments(post_id: int):
-    with get_db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM comments WHERE post_id = ? ORDER BY id ASC",
-            (post_id,)
-        ).fetchall()
-        all_c = [dict(r) for r in rows]
-
-        ordered = []
-        def add_children(parent_id, depth):
-            for c in all_c:
-                if c["parent_id"] == parent_id:
-                    c["depth"] = depth
-                    ordered.append(c)
-                    add_children(c["id"], depth + 1)
-
-        add_children(0, 0)
-        return ordered
-
-@app.post("/posts/{post_id}/comments")
-def add_comment(post_id: int, comment: CommentCreate):
-    check_moderation(comment.author_id, check_cooldown=True)
-    clean_user = (comment.username.strip() or "SwitchUser")[:24]
-    clean_text = comment.content.strip()[:280]
-    if not clean_text:
-        raise HTTPException(status_code=400, detail="Empty comment")
-
-    with get_db() as conn:
-        cur = conn.execute(
-            "INSERT INTO comments (post_id, parent_id, author_id, username, content) VALUES (?, ?, ?, ?, ?)",
-            (post_id, comment.parent_id, comment.author_id, clean_user, clean_text)
-        )
-        conn.commit()
-        return {"id": cur.lastrowid}
-
-# --- ADMIN MODERATION ENDPOINTS ---
 @app.delete("/admin/posts/{post_id}")
 def delete_post(post_id: int, x_admin_key: str = Header("")):
     if x_admin_key != ADMIN_KEY:
         raise HTTPException(status_code=401, detail="Invalid admin key")
     with get_db() as conn:
         conn.execute("DELETE FROM posts WHERE id = ?", (post_id,))
-        conn.execute("DELETE FROM comments WHERE post_id = ?", (post_id,))
         conn.commit()
         return {"deleted_post": post_id}
 
