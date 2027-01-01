@@ -46,12 +46,12 @@ with get_db() as conn:
             device_id TEXT PRIMARY KEY,
             username TEXT NOT NULL,
             username_lower TEXT UNIQUE NOT NULL,
-            mii_data TEXT NOT NULL DEFAULT '0,1,12,1,2,1,0'
+            mii_data TEXT NOT NULL DEFAULT ''
         )
     """)
     user_cols = [row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
     if "mii_data" not in user_cols:
-        conn.execute("ALTER TABLE users ADD COLUMN mii_data TEXT NOT NULL DEFAULT '0,1,12,1,2,1,0'")
+        conn.execute("ALTER TABLE users ADD COLUMN mii_data TEXT NOT NULL DEFAULT ''")
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS posts (
@@ -59,7 +59,7 @@ with get_db() as conn:
             title_id TEXT NOT NULL,
             author_id TEXT NOT NULL DEFAULT '',
             username TEXT NOT NULL,
-            mii_data TEXT NOT NULL DEFAULT '0,1,12,1,2,1,0',
+            mii_data TEXT NOT NULL DEFAULT '',
             content TEXT DEFAULT '',
             drawing TEXT DEFAULT '',
             yeahs INTEGER DEFAULT 0
@@ -67,7 +67,7 @@ with get_db() as conn:
     """)
     post_cols = [row["name"] for row in conn.execute("PRAGMA table_info(posts)").fetchall()]
     if "mii_data" not in post_cols:
-        conn.execute("ALTER TABLE posts ADD COLUMN mii_data TEXT NOT NULL DEFAULT '0,1,12,1,2,1,0'")
+        conn.execute("ALTER TABLE posts ADD COLUMN mii_data TEXT NOT NULL DEFAULT ''")
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS yeahs_log (
@@ -117,13 +117,13 @@ def check_moderation(device_id: str, check_cooldown: bool = False):
 class ProfileUpdate(BaseModel):
     device_id: str
     username: str
-    mii_data: str = "0,1,12,1,2,1,0"
+    mii_data: str = ""
 
 class PostCreate(BaseModel):
     title_id: str
     author_id: str
     username: str
-    mii_data: str = "0,1,12,1,2,1,0"
+    mii_data: str = ""
     content: Optional[str] = ""
     drawing: Optional[str] = ""
 
@@ -145,7 +145,7 @@ def update_profile(prof: ProfileUpdate):
     if not clean_name:
         return {"ok": 0, "error": "Name cannot be empty"}
     lower_name = clean_name.lower()
-    clean_mii = (prof.mii_data or "0,1,12,1,2,1,0")[:40]
+    clean_mii = (prof.mii_data or "").strip()[:256]
 
     with get_db() as conn:
         owner = conn.execute(
@@ -255,7 +255,7 @@ def create_post(post: PostCreate):
 
         if user_row:
             final_name = user_row["username"]
-            final_mii = user_row["mii_data"]
+            final_mii = user_row["mii_data"] or (post.mii_data or "").strip()[:256]
         else:
             candidate = (post.username.strip() or "SwitchUser")[:20]
             taken = conn.execute(
@@ -265,7 +265,7 @@ def create_post(post: PostCreate):
             if taken:
                 candidate = f"Player_{post.author_id[-4:]}"
             final_name = candidate
-            final_mii = (post.mii_data or "0,1,12,1,2,1,0")[:40]
+            final_mii = (post.mii_data or "").strip()[:256]
 
         cur = conn.execute(
             "INSERT INTO posts (title_id, author_id, username, mii_data, content, drawing) VALUES (?, ?, ?, ?, ?, ?)",
