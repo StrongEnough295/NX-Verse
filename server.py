@@ -10,13 +10,13 @@ DB_FILE = os.getenv("DB_PATH", "nxverse.db")
 ADMIN_KEY = os.getenv("ADMIN_KEY", "CHANGE_THIS_SECRET_KEY")
 
 COMMUNITIES = [
-    ("0000000000000000", "General Switch Plaza"),
-    ("01007EF00011E000", "The Legend of Zelda: Breath of the Wild"),
-    ("0100000000010000", "Super Mario Odyssey"),
-    ("01006A800016E000", "Super Smash Bros. Ultimate"),
-    ("0100F8F0000A2000", "Splatoon 3"),
-    ("0100152000022000", "Mario Kart 8 Deluxe"),
-    ("01006F8002326000", "Animal Crossing: New Horizons"),
+    ("0000000000000000", "General Switch Plaza", "NSW", "E60012"),
+    ("01007EF00011E000", "The Legend of Zelda: Breath of the Wild", "BOTW", "1E824C"),
+    ("0100000000010000", "Super Mario Odyssey", "SMO", "D91E18"),
+    ("01006A800016E000", "Super Smash Bros. Ultimate", "SSBU", "2C3E50"),
+    ("0100F8F0000A2000", "Splatoon 3", "SPL3", "663399"),
+    ("0100152000022000", "Mario Kart 8 Deluxe", "MK8D", "0066CC"),
+    ("01006F8002326000", "Animal Crossing: New Horizons", "ACNH", "2ECC71"),
 ]
 
 last_post_time = {}
@@ -30,20 +30,42 @@ with get_db() as conn:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS communities (
             title_id TEXT PRIMARY KEY,
-            name TEXT NOT NULL
+            name TEXT NOT NULL,
+            icon TEXT NOT NULL DEFAULT 'NSW',
+            banner TEXT NOT NULL DEFAULT 'E60012'
         )
     """)
+    comm_cols = [row["name"] for row in conn.execute("PRAGMA table_info(communities)").fetchall()]
+    if "icon" not in comm_cols:
+        conn.execute("ALTER TABLE communities ADD COLUMN icon TEXT NOT NULL DEFAULT 'NSW'")
+    if "banner" not in comm_cols:
+        conn.execute("ALTER TABLE communities ADD COLUMN banner TEXT NOT NULL DEFAULT 'E60012'")
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            device_id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            username_lower TEXT UNIQUE NOT NULL,
+            mii_id INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS posts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title_id TEXT NOT NULL,
             author_id TEXT NOT NULL DEFAULT '',
             username TEXT NOT NULL,
+            mii_id INTEGER NOT NULL DEFAULT 0,
             content TEXT DEFAULT '',
             drawing TEXT DEFAULT '',
             yeahs INTEGER DEFAULT 0
         )
     """)
+    post_cols = [row["name"] for row in conn.execute("PRAGMA table_info(posts)").fetchall()]
+    if "mii_id" not in post_cols:
+        conn.execute("ALTER TABLE posts ADD COLUMN mii_id INTEGER NOT NULL DEFAULT 0")
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS yeahs_log (
             post_id INTEGER NOT NULL,
@@ -72,7 +94,10 @@ with get_db() as conn:
     """)
 
     conn.execute("DELETE FROM communities")
-    conn.executemany("INSERT INTO communities (title_id, name) VALUES (?, ?)", COMMUNITIES)
+    conn.executemany(
+        "INSERT INTO communities (title_id, name, icon, banner) VALUES (?, ?, ?, ?)",
+        COMMUNITIES
+    )
     conn.commit()
 
 def check_moderation(device_id: str, check_cooldown: bool = False):
@@ -86,10 +111,16 @@ def check_moderation(device_id: str, check_cooldown: bool = False):
             raise HTTPException(status_code=429, detail="Please wait 15 seconds between posts")
         last_post_time[device_id] = now
 
+class ProfileUpdate(BaseModel):
+    device_id: str
+    username: str
+    mii_id: int = 0
+
 class PostCreate(BaseModel):
     title_id: str
     author_id: str
     username: str
+    mii_id: int = 0
     content: Optional[str] = ""
     drawing: Optional[str] = ""
 
@@ -103,6 +134,39 @@ class FollowRequest(BaseModel):
 @app.get("/")
 def health():
     return {"status": "NX-Verse Online"}
+
+@app.post("/profile")
+def update_profile(prof: ProfileUpdate):
+    check_moderation(prof.device_id)
+    clean_name = prof.username.strip()[:20]
+    if not clean_name:
+        return {"ok": 0, "error": "Name cannot be empty"}
+    lower_name = clean_name.lower()
+
+    with get_db() as conn:
+        owner = conn.execute(
+            "SELECT device_id FROM users WHERE username_lower = ?",
+            (lower_name,)
+        ).fetchone()
+
+        if owner and owner["device_id"] != prof.device_id:
+            return {"ok": 0, "error": "Name already taken!"}
+
+        conn.execute("""
+            INSERT INTO users (device_id, username, username_lower, mii_id)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(device_id) DO UPDATE SET
+                username = excluded.username,
+                username_lower = excluded.username_lower,
+                mii_id = excluded.mii_id
+        """, (prof.device_id, clean_name, lower_name, max(0, min(7, prof.mii_id))))
+
+        conn.execute(
+            "UPDATE posts SET username = ?, mii_id = ? WHERE author_id = ?",
+            (clean_name, max(0, min(7, prof.mii_id)), prof.device_id)
+        )
+        conn.commit()
+        return {"ok": 1, "username": clean_name, "mii_id": prof.mii_id}
 
 @app.get("/communities")
 def list_communities(device_id: str = ""):
@@ -173,7 +237,6 @@ def get_posts(title_id: Optional[str] = None, feed_for: Optional[str] = None, de
 @app.post("/posts")
 def create_post(post: PostCreate):
     check_moderation(post.author_id, check_cooldown=True)
-    clean_user = (post.username.strip() or "SwitchUser")[:24]
     clean_text = (post.content or "").strip()[:280]
     clean_art = post.drawing if (post.drawing and len(post.drawing) == 38400 and set(post.drawing) <= {"0", "1"}) else ""
 
@@ -181,9 +244,28 @@ def create_post(post: PostCreate):
         raise HTTPException(status_code=400, detail="Empty post")
 
     with get_db() as conn:
+        user_row = conn.execute(
+            "SELECT username, mii_id FROM users WHERE device_id = ?",
+            (post.author_id,)
+        ).fetchone()
+
+        if user_row:
+            final_name = user_row["username"]
+            final_mii = user_row["mii_id"]
+        else:
+            candidate = (post.username.strip() or "SwitchUser")[:20]
+            taken = conn.execute(
+                "SELECT 1 FROM users WHERE username_lower = ?",
+                (candidate.lower(),)
+            ).fetchone()
+            if taken:
+                candidate = f"Player_{post.author_id[-4:]}"
+            final_name = candidate
+            final_mii = max(0, min(7, post.mii_id))
+
         cur = conn.execute(
-            "INSERT INTO posts (title_id, author_id, username, content, drawing) VALUES (?, ?, ?, ?, ?)",
-            (post.title_id, post.author_id, clean_user, clean_text, clean_art)
+            "INSERT INTO posts (title_id, author_id, username, mii_id, content, drawing) VALUES (?, ?, ?, ?, ?, ?)",
+            (post.title_id, post.author_id, final_name, final_mii, clean_text, clean_art)
         )
         conn.commit()
         return {"id": cur.lastrowid}
