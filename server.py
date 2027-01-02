@@ -46,12 +46,12 @@ with get_db() as conn:
             device_id TEXT PRIMARY KEY,
             username TEXT NOT NULL,
             username_lower TEXT UNIQUE NOT NULL,
-            mii_data TEXT NOT NULL DEFAULT ''
+            avatar_b64 TEXT NOT NULL DEFAULT ''
         )
     """)
     user_cols = [row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
-    if "mii_data" not in user_cols:
-        conn.execute("ALTER TABLE users ADD COLUMN mii_data TEXT NOT NULL DEFAULT ''")
+    if "avatar_b64" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN avatar_b64 TEXT NOT NULL DEFAULT ''")
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS posts (
@@ -59,15 +59,15 @@ with get_db() as conn:
             title_id TEXT NOT NULL,
             author_id TEXT NOT NULL DEFAULT '',
             username TEXT NOT NULL,
-            mii_data TEXT NOT NULL DEFAULT '',
+            avatar_b64 TEXT NOT NULL DEFAULT '',
             content TEXT DEFAULT '',
             drawing TEXT DEFAULT '',
             yeahs INTEGER DEFAULT 0
         )
     """)
     post_cols = [row["name"] for row in conn.execute("PRAGMA table_info(posts)").fetchall()]
-    if "mii_data" not in post_cols:
-        conn.execute("ALTER TABLE posts ADD COLUMN mii_data TEXT NOT NULL DEFAULT ''")
+    if "avatar_b64" not in post_cols:
+        conn.execute("ALTER TABLE posts ADD COLUMN avatar_b64 TEXT NOT NULL DEFAULT ''")
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS yeahs_log (
@@ -117,13 +117,13 @@ def check_moderation(device_id: str, check_cooldown: bool = False):
 class ProfileUpdate(BaseModel):
     device_id: str
     username: str
-    mii_data: str = ""
+    avatar_b64: str = ""
 
 class PostCreate(BaseModel):
     title_id: str
     author_id: str
     username: str
-    mii_data: str = ""
+    avatar_b64: str = ""
     content: Optional[str] = ""
     drawing: Optional[str] = ""
 
@@ -145,7 +145,7 @@ def update_profile(prof: ProfileUpdate):
     if not clean_name:
         return {"ok": 0, "error": "Name cannot be empty"}
     lower_name = clean_name.lower()
-    clean_mii = (prof.mii_data or "").strip()[:256]
+    clean_av = (prof.avatar_b64 or "").strip()[:180000]
 
     with get_db() as conn:
         owner = conn.execute(
@@ -157,20 +157,26 @@ def update_profile(prof: ProfileUpdate):
             return {"ok": 0, "error": "Name already taken!"}
 
         conn.execute("""
-            INSERT INTO users (device_id, username, username_lower, mii_data)
+            INSERT INTO users (device_id, username, username_lower, avatar_b64)
             VALUES (?, ?, ?, ?)
             ON CONFLICT(device_id) DO UPDATE SET
                 username = excluded.username,
                 username_lower = excluded.username_lower,
-                mii_data = excluded.mii_data
-        """, (prof.device_id, clean_name, lower_name, clean_mii))
+                avatar_b64 = CASE WHEN excluded.avatar_b64 != '' THEN excluded.avatar_b64 ELSE users.avatar_b64 END
+        """, (prof.device_id, clean_name, lower_name, clean_av))
 
-        conn.execute(
-            "UPDATE posts SET username = ?, mii_data = ? WHERE author_id = ?",
-            (clean_name, clean_mii, prof.device_id)
-        )
+        if clean_av:
+            conn.execute(
+                "UPDATE posts SET username = ?, avatar_b64 = ? WHERE author_id = ?",
+                (clean_name, clean_av, prof.device_id)
+            )
+        else:
+            conn.execute(
+                "UPDATE posts SET username = ? WHERE author_id = ?",
+                (clean_name, prof.device_id)
+            )
         conn.commit()
-        return {"ok": 1, "username": clean_name, "mii_data": clean_mii}
+        return {"ok": 1, "username": clean_name}
 
 @app.get("/communities")
 def list_communities(device_id: str = ""):
@@ -249,13 +255,13 @@ def create_post(post: PostCreate):
 
     with get_db() as conn:
         user_row = conn.execute(
-            "SELECT username, mii_data FROM users WHERE device_id = ?",
+            "SELECT username, avatar_b64 FROM users WHERE device_id = ?",
             (post.author_id,)
         ).fetchone()
 
         if user_row:
             final_name = user_row["username"]
-            final_mii = user_row["mii_data"] or (post.mii_data or "").strip()[:256]
+            final_av = user_row["avatar_b64"] or (post.avatar_b64 or "").strip()[:180000]
         else:
             candidate = (post.username.strip() or "SwitchUser")[:20]
             taken = conn.execute(
@@ -265,11 +271,11 @@ def create_post(post: PostCreate):
             if taken:
                 candidate = f"Player_{post.author_id[-4:]}"
             final_name = candidate
-            final_mii = (post.mii_data or "").strip()[:256]
+            final_av = (post.avatar_b64 or "").strip()[:180000]
 
         cur = conn.execute(
-            "INSERT INTO posts (title_id, author_id, username, mii_data, content, drawing) VALUES (?, ?, ?, ?, ?, ?)",
-            (post.title_id, post.author_id, final_name, final_mii, clean_text, clean_art)
+            "INSERT INTO posts (title_id, author_id, username, avatar_b64, content, drawing) VALUES (?, ?, ?, ?, ?, ?)",
+            (post.title_id, post.author_id, final_name, final_av, clean_text, clean_art)
         )
         conn.commit()
         return {"id": cur.lastrowid}
